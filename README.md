@@ -286,3 +286,13 @@ The reported values are **smoke-test checks on a small synthetic dataset**, not 
 | DVC tracking of research data and credential-free smoke test | Autonomous repair deployment (intentionally outside the current demo) |
 
 The smoke test demonstrates a **reproducible baseline workflow**, not a complete production data-pipeline agent.
+
+
+## Interactive Streamlit Dashboard
+
+PipeFail includes a local interactive dashboard for live
+diagnosis, sandbox repair, validation, human review,
+architecture comparison and audit logging.
+
+See [Dashboard Setup and Usage](README_DEMO.md)
+for installation and demonstration instructions.
