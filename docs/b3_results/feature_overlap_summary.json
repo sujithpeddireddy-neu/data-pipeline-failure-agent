@@ -1,0 +1,36 @@
+{
+  "seen": {
+    "incidents": 275,
+    "b1_accuracy": 1.0,
+    "b3_accuracy": 1.0,
+    "b3_deferrals": 0,
+    "average_latency_seconds": 9.127661818181817,
+    "class_distribution": {
+      "CLEAN": 100,
+      "F2": 50,
+      "F6": 50,
+      "F1": 50,
+      "F5": 16,
+      "F3": 9
+    }
+  },
+  "unseen": {
+    "incidents": 125,
+    "b1_accuracy": 1.0,
+    "b3_accuracy": 1.0,
+    "b3_deferrals": 0,
+    "average_latency_seconds": 10.007880000000002,
+    "class_distribution": {
+      "F4": 50,
+      "F3": 41,
+      "F5": 34
+    }
+  },
+  "limitations": [
+    "Synthetic benchmark",
+    "Exact feature-vector overlap analysis only",
+    "Unseen vectors limited to F3, F4 and F5",
+    "Test split previously inspected",
+    "Aggregate repair success not measured"
+  ]
+}
