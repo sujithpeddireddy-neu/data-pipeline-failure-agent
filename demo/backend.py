@@ -12,11 +12,10 @@ import pyarrow.parquet as pq
 from demo.scenarios import SCENARIOS, prepare_scenario
 
 from pipefail.diagnosis.lightgbm_runbook import LightGBMRunbook
-from pipefail.diagnosis.ollama_agent import OllamaAgent
+from demo.generated_plan_adapter import run_generated_plan_demo
 
 from pipefail.workflows.orchestrator import run_b0_workflow
 from pipefail.workflows.lightgbm_workflow import run_lightgbm_workflow
-from pipefail.workflows.ollama_workflow import run_ollama_workflow
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +34,7 @@ OLLAMA_MODEL = os.getenv(
 ARCHITECTURES = {
     "B0": "B0 - Rule-based baseline",
     "B1": "B1 - LightGBM + Runbook",
-    "B3": "B3 - LightGBM + Local Qwen",
+    "B3": "B3 - LightGBM + Qwen Generated Repair Plan",
 }
 
 
@@ -161,14 +160,13 @@ def run_demo(architecture, scenario_id):
 
         recommender = load_recommender()
 
-        agent = OllamaAgent(
-            model=OLLAMA_MODEL
-        )
-
-        audit = run_ollama_workflow(
+        audit = run_generated_plan_demo(
             recommender=recommender,
-            ollama=agent,
-            **common_args,
+            scenario=scenario,
+            scenario_id=scenario_id,
+            incident_id=incident_id,
+            output_dir=output_dir,
+            model=OLLAMA_MODEL,
         )
 
     elapsed = round(
