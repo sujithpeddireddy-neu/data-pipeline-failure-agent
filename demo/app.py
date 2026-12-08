@@ -120,6 +120,10 @@ with st.sidebar:
     if architecture == "B3":
         st.success(f"Local model: {OLLAMA_MODEL}")
         st.caption("Inference through Ollama")
+        st.caption(
+            "Experimental B3: LightGBM classification "
+            "with Qwen-generated repair planning."
+        )
 
     run_button = st.button(
         "Run live diagnosis",
@@ -359,7 +363,11 @@ with diagnosis_tab:
 
             l2.metric(
                 "Uncalibrated model score",
-                f"{lightgbm['score_uncalibrated']:.4f}",
+                (
+                    f"{lightgbm['score_uncalibrated']:.6f}"
+                    if lightgbm.get("score_uncalibrated") is not None
+                    else "Unavailable"
+                ),
             )
 
             st.caption(
@@ -367,32 +375,123 @@ with diagnosis_tab:
                 "probability of correctness."
             )
 
-        ollama = audit.get("ollama")
+        if "llm_generated_plan" in audit:
 
-        if ollama:
+            st.markdown("### Qwen-generated repair plan")
 
-            st.markdown("#### Local Qwen analysis")
-
-            st.write(ollama.get("reason"))
-
-            st.write(
-                "**Affected column:**",
-                ollama.get("affected_column")
-                or "Not identified",
+            st.caption(
+                "LightGBM identifies the failure class. "
+                "Qwen generates a contextual repair plan. "
+                "Independent safeguards determine whether it can execute."
             )
 
-            st.write(
-                "**LLM suggested action:**",
-                ollama.get("recommended_action"),
+            plan = audit.get("llm_generated_plan") or {}
+
+            if plan:
+
+                p1, p2 = st.columns(2)
+
+                p1.metric(
+                    "Generated action",
+                    plan.get("action") or "Unavailable",
+                )
+
+                p2.metric(
+                    "Affected column",
+                    plan.get("column") or "Not identified",
+                )
+
+                t1, t2 = st.columns(2)
+
+                t1.metric(
+                    "Current candidate type",
+                    plan.get("source_type") or "Not applicable",
+                )
+
+                t2.metric(
+                    "Required reference type",
+                    plan.get("target_type") or "Not applicable",
+                )
+
+                st.markdown("#### Contextual reasoning")
+                st.write(plan.get("reason") or "No reasoning returned.")
+
+                st.markdown("#### LLM-proposed preconditions")
+
+                for condition in plan.get("preconditions", []):
+                    st.write("-", condition)
+
+                st.caption(
+                    "These are model-generated statements, "
+                    "not independently verified facts."
+                )
+
+                with st.expander("Structured repair plan JSON"):
+                    st.json(plan)
+
+            else:
+
+                st.error("No valid repair plan was generated.")
+
+                if audit.get("error"):
+                    st.write(audit["error"])
+
+            st.divider()
+
+            st.markdown("### Independent safety gate")
+
+            gate = audit.get("gate_decision") or "FAIL_CLOSED"
+
+            if gate.startswith("ELIGIBLE"):
+                st.success(gate)
+                st.caption(
+                    "Eligible for sandbox testing only. "
+                    "This does not authorize production deployment."
+                )
+
+            elif gate.startswith("SAFE_DEFERRAL"):
+                st.warning(gate)
+
+            else:
+                st.error(gate)
+
+            attempts = audit.get("llm_attempts", [])
+
+            r1, r2 = st.columns(2)
+
+            r1.metric("Recorded plan attempts", len(attempts))
+            r2.metric(
+                "Corrective retries",
+                audit.get("llm_retry_count", 0),
             )
 
-            if ollama.get("uncertainty"):
-                st.warning(ollama["uncertainty"])
+            st.markdown("#### Plan attempt history")
 
-            with st.expander("LLM evidence"):
+            if not attempts:
+                st.info("No completed plan attempts were recorded.")
 
-                for item in ollama.get("evidence", []):
-                    st.write("-", item)
+            for index, attempt in enumerate(attempts, start=1):
+
+                decision = attempt.get(
+                    "gate_decision", "Unknown"
+                )
+
+                with st.expander(
+                    f"Attempt {index}: {decision.split(':')[0]}",
+                    expanded=decision.startswith("DENIED"),
+                ):
+
+                    if decision.startswith("DENIED"):
+                        st.error(decision)
+                    elif decision.startswith("ELIGIBLE"):
+                        st.success(decision)
+                    else:
+                        st.warning(decision)
+
+                    st.json(attempt.get("plan"))
+
+                    if attempt.get("error"):
+                        st.write(attempt["error"])
 
         else:
 
@@ -448,12 +547,12 @@ with repair_tab:
         a1, a2 = st.columns(2)
 
         a1.metric(
-            "LLM suggestion",
+            "LLM-generated action",
             llm_action or "Not applicable",
         )
 
         a2.metric(
-            "Enforced repair action",
+            "Authorized repair action",
             final_action or "Not available",
         )
 
@@ -470,9 +569,34 @@ with repair_tab:
             summary["proposal_status"],
         )
 
+        if "gate_decision" in audit:
+
+            st.markdown("#### Independent authorization")
+
+            gate = audit["gate_decision"]
+
+            if gate.startswith("ELIGIBLE"):
+                st.success(gate)
+
+            elif gate.startswith("SAFE_DEFERRAL"):
+                st.warning(gate)
+
+            else:
+                st.error(gate)
+
+            st.write(
+                "**Corrective retries:**",
+                audit.get("llm_retry_count", 0),
+            )
+
         st.markdown("#### Repair rationale")
 
-        for reason in proposal.get("rationale", []):
+        rationale = proposal.get("rationale") or []
+
+        if isinstance(rationale, str):
+            rationale = [rationale]
+
+        for reason in rationale:
             st.write("-", reason)
 
         if proposal.get("parameters"):
@@ -1147,6 +1271,18 @@ with comparison_tab:
 
     st.subheader("Recorded architecture evaluation")
 
+    st.warning(
+        "Historical benchmark: B3 results below refer to the "
+        "original LightGBM + Qwen diagnosis architecture. "
+        "The experimental generated repair-plan workflow "
+        "used in the live demo has not been evaluated "
+        "across the full benchmark."
+    )
+
+
+
+
+
     st.caption(
         "Previously measured synthetic benchmark results, "
         "not results from the current live incident."
@@ -1226,7 +1362,7 @@ with comparison_tab:
         m1.metric("Evaluation incidents", total)
 
         m2.metric(
-            "B3 diagnosis accuracy",
+            "Original B3 diagnosis accuracy",
             f"{b3['b3_accuracy'] * 100:.2f}%"
         )
 
@@ -1286,7 +1422,7 @@ with comparison_tab:
             })
 
         rows.append({
-            "Architecture": "B3 - Local Qwen",
+            "Architecture": "B3 - Local Qwen (original)",
             "Accuracy": b3["b3_accuracy"] * 100,
             "Incidents": total,
             "Coverage": b3["b3_coverage"] * 100,
@@ -1317,7 +1453,7 @@ with comparison_tab:
                 title=None,
             ),
             color=alt.condition(
-                alt.datum.Architecture == "B3 - Local Qwen",
+                alt.datum.Architecture == "B3 - Local Qwen (original)",
                 alt.value("#22C55E"),
                 alt.value("#60A5FA"),
             ),
@@ -1436,7 +1572,7 @@ with comparison_tab:
             latency = pd.DataFrame({
                 "Architecture": [
                     "B2 - Gemini",
-                    "B3 - Local Qwen",
+                    "B3 - Local Qwen (original)",
                 ],
                 "Mean latency (s)": [
                     b2["average_latency_seconds"],
@@ -1458,7 +1594,7 @@ with comparison_tab:
                     title=None,
                 ),
                 color=alt.condition(
-                    alt.datum.Architecture == "B3 - Local Qwen",
+                    alt.datum.Architecture == "B3 - Local Qwen (original)",
                     alt.value("#22C55E"),
                     alt.value("#60A5FA"),
                 ),
@@ -1550,7 +1686,7 @@ with comparison_tab:
             "Dashboard mode": "Recorded results only",
         },
         {
-            "Architecture": "B3 - Local Qwen",
+            "Architecture": "B3 - Local Qwen (original)",
             "Strength": "Local contextual reasoning without cloud APIs",
             "Limitation": "Local compute cost and potentially unsafe suggestions",
             "Dashboard mode": "Live",

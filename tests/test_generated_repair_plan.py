@@ -1,10 +1,5 @@
 """Offline safety tests for the isolated experimental Qwen repair-plan gate."""
-from pathlib import Path
-import sys
-
-# pytest imports from repo root, but scripts/ is not a Python package.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from demo_generated_repair_plan import authorize_plan
+from pipefail.repair.generated_plan import authorize_plan
 
 
 def evidence():
@@ -66,7 +61,7 @@ def test_f3_manual_review_is_a_safe_deferral():
 
 
 def test_f3_wrong_cast_gets_one_corrective_retry(monkeypatch):
-    import demo_generated_repair_plan as prototype
+    from pipefail.repair import generated_plan as prototype
 
     calls = []
     def fake_qwen(**kwargs):
@@ -93,7 +88,7 @@ def test_f3_wrong_cast_gets_one_corrective_retry(monkeypatch):
 
 
 def test_f3_persistent_wrong_cast_fails_closed_after_one_retry(monkeypatch):
-    import demo_generated_repair_plan as prototype
+    from pipefail.repair import generated_plan as prototype
 
     calls = []
     def fake_qwen(**kwargs):
@@ -114,7 +109,7 @@ def test_f3_persistent_wrong_cast_fails_closed_after_one_retry(monkeypatch):
 
 
 def test_f2_valid_conversion_has_no_retry(monkeypatch):
-    import demo_generated_repair_plan as prototype
+    from pipefail.repair import generated_plan as prototype
     calls = []
     def fake_qwen(**kwargs):
         calls.append(kwargs)
@@ -141,7 +136,7 @@ def test_f2_reversed_direction_is_denied_with_actionable_feedback():
 
 
 def test_f2_orientation_hint_is_candidate_to_reference():
-    import demo_generated_repair_plan as prototype
+    from pipefail.repair import generated_plan as prototype
     orientation = prototype._trusted_restoration_orientation(evidence())
     assert orientation == [{
         "column": "total_amount",
@@ -153,7 +148,7 @@ def test_f2_orientation_hint_is_candidate_to_reference():
 
 
 def test_f3_without_schemas_provides_no_type_conversion_hint():
-    import demo_generated_repair_plan as prototype
+    from pipefail.repair import generated_plan as prototype
     assert prototype._trusted_restoration_orientation({
         "column_statistics": {"RatecodeID": {"null_rate_increase_pp": 30}}
     }) == []
@@ -171,7 +166,7 @@ def test_f3_manual_review_with_invented_types_is_denied():
 
 
 def test_f3_unverified_type_metadata_triggers_one_retry(monkeypatch):
-    import demo_generated_repair_plan as prototype
+    from pipefail.repair import generated_plan as prototype
     calls = []
     def fake_qwen(**kwargs):
         calls.append(kwargs)
@@ -192,3 +187,77 @@ def test_f3_unverified_type_metadata_triggers_one_retry(monkeypatch):
     assert final_plan["target_type"] is None
     assert proposal is None
     assert gate.startswith("SAFE_DEFERRAL")
+
+
+def test_failed_corrective_request_preserves_rejected_plan(monkeypatch):
+    from pipefail.repair import generated_plan as prototype
+
+    calls = []
+
+    def fake_qwen(**kwargs):
+        calls.append(kwargs)
+
+        if len(calls) == 1:
+            return plan(
+                column="RatecodeID",
+                source="float",
+                target="int",
+            )
+
+        raise TimeoutError("Simulated corrective request timeout")
+
+    monkeypatch.setattr(
+        prototype, "propose_with_qwen", fake_qwen
+    )
+
+    final_plan, proposal, gate, attempts = (
+        prototype.generate_checked_plan(
+            model="mock",
+            predicted_label="F3",
+            features={
+                "type_change_count": 0,
+                "max_null_rate_increase_pp": 30,
+            },
+            evidence={},
+            incident_id="retry-timeout",
+            timeout=5,
+        )
+    )
+
+    assert len(calls) == 2
+    assert len(attempts) == 2
+    assert attempts[0]["gate_decision"].startswith("DENIED")
+    assert attempts[0]["plan"]["action"] == "CONVERT_TYPE"
+    assert attempts[1]["gate_decision"].startswith("FAIL_CLOSED")
+    assert "TimeoutError" in attempts[1]["error"]
+    assert proposal is None
+    assert final_plan is None
+    assert gate.startswith("FAIL_CLOSED")
+
+
+def test_initial_request_failure_fails_closed(monkeypatch):
+    from pipefail.repair import generated_plan as prototype
+
+    def fake_qwen(**kwargs):
+        raise ConnectionError("Simulated Ollama outage")
+
+    monkeypatch.setattr(
+        prototype, "propose_with_qwen", fake_qwen
+    )
+
+    final_plan, proposal, gate, attempts = (
+        prototype.generate_checked_plan(
+            model="mock",
+            predicted_label="F2",
+            features={"type_change_count": 1},
+            evidence=evidence(),
+            incident_id="initial-error",
+            timeout=5,
+        )
+    )
+
+    assert final_plan is None
+    assert proposal is None
+    assert gate.startswith("FAIL_CLOSED")
+    assert len(attempts) == 1
+    assert "ConnectionError" in attempts[0]["error"]

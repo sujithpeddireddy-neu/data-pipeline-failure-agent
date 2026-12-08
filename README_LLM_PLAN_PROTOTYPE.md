@@ -73,3 +73,88 @@ Stage **only** the two new Python files and this README, not generated data. Thi
 - LightGBM's predicted class is required to agree with F2; LLM suggestions do not override it for repair execution.
 - A generated plan that disagrees with independent evidence is denied, even if a human might reasonably find an alternative.
 - The test fixtures are synthetic and are not a representative repair benchmark.
+
+## Streamlit Integration
+
+The experimental generated repair-plan workflow is now integrated
+into the Streamlit dashboard.
+
+### Shared implementation
+
+- `src/pipefail/repair/generated_plan.py`: structured Qwen plan
+  generation, independent authorization and corrective retries.
+- `src/pipefail/workflows/generated_plan_workflow.py`: shared
+  execution, sandbox validation, integrity checks and audit logging.
+- `demo/generated_plan_adapter.py`: dashboard audit adapter.
+- `demo/backend.py`: selected incident execution.
+- `demo/app.py`: generated plan visualization, safety decisions,
+  sandbox results and human review.
+
+Both the CLI and Streamlit use the same shared workflow.
+
+### Launch the dashboard
+
+From the repository root, with the pipefail environment activated
+and Ollama running:
+
+    ollama pull qwen2.5:7b
+    python -m streamlit run demo/app.py
+
+Select B3 - LightGBM + Qwen Generated Repair Plan.
+
+### Verified scenarios
+
+| Scenario | Generated action | Safety outcome |
+|---|---|---|
+| F2 valid conversion | CONVERT_TYPE | Sandbox succeeded, validation passed |
+| F2 invalid conversion | CONVERT_TYPE | Sandbox failed, approval blocked |
+| F3 null spike | MANUAL_REVIEW | Safe deferral, approval blocked |
+
+The dashboard displays:
+
+- LightGBM classification and uncalibrated model score.
+- Qwen-generated action, column, source and target types.
+- Contextual reasoning and proposed preconditions.
+- Independent safety-gate decisions.
+- Rejected plans and corrective retry history.
+- Sandbox execution and clean-reference validation.
+- Before-and-after data and schema comparison.
+- Original file integrity checks.
+- Human review and downloadable audit records.
+
+### Safety guarantees and limitations
+
+- Only independently authorized F2 type restoration is executable.
+- Arbitrary LLM-generated code and SQL are not executed.
+- Unsupported plans receive at most one corrective retry.
+- Failed corrective requests preserve earlier rejected plans.
+- Human approval requires successful sandbox execution,
+  validation and unchanged original files.
+- Human review records demonstration decisions only.
+- No production deployment is performed.
+
+### Testing
+
+The complete regression suite contains 126 passing tests,
+including 17 generated-plan safety tests and 3 dashboard
+integration tests.
+
+The integration tests mock Qwen responses while exercising
+the actual LightGBM model, authorization, sandbox and validator.
+
+All three supported scenarios were also tested manually through
+the live Streamlit dashboard with local Qwen inference.
+
+Corrective retry and API failure handling were verified through
+automated tests.
+
+### Benchmark interpretation
+
+The historical B3 benchmark evaluates the original LightGBM
+and Qwen diagnosis architecture, not this experimental
+generated repair-plan workflow.
+
+The new workflow has been tested on controlled synthetic
+demonstration scenarios and has not undergone full benchmark
+evaluation.
+
