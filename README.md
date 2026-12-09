@@ -1,5 +1,159 @@
 # PipeFail — Data Pipeline Failure Agent
 
+## Week 13 Final Demonstration — December 8, 2026
+
+**Course:** CS6170 AI Capstone, Northeastern University
+
+**Project:** PipeFail — Intelligent Data Pipeline Failure Diagnosis & Repair
+
+**Team:** Dhruv Dolas, Sujith Peddireddy, Pratyush Tyagi
+
+**Demo version:** `week13-demo`
+
+**Original demonstrated commit:** `58f5d1d`
+
+### Overview
+
+The final demonstration presents PipeFail's experimental B3 architecture, combining a trained LightGBM failure classifier with locally hosted Qwen 2.5 7B for structured repair-plan generation.
+
+LightGBM predicts the failure category. Qwen generates a contextual repair plan containing the action, affected column, parameters, reasoning, and preconditions.
+
+A deterministic authorization layer independently verifies the proposed repair before permitting sandbox execution. Successful sandbox execution and validation are required before human approval becomes available.
+
+The system does not autonomously modify production data.
+
+### Requirements
+
+- Python 3.11
+- Conda or another compatible Python environment
+- Ollama with the `qwen2.5:7b` model
+- Streamlit
+- Project dependencies
+
+No Gemini or Claude API key is required for the B3 demonstration.
+
+### Installation — Windows PowerShell
+
+Clone the repository and check out the demonstration version:
+
+```powershell
+git clone https://github.com/sujithpeddireddy-neu/data-pipeline-failure-agent.git
+cd data-pipeline-failure-agent
+git checkout week13-demo
+```
+
+Create and activate the environment:
+
+```powershell
+conda create -n pipefail-demo python=3.11 -y
+conda activate pipefail-demo
+```
+
+Install dependencies:
+
+```powershell
+python -m pip install -e ".[dev,ml]"
+python -m pip install -r requirements-ollama.txt
+python -m pip install -r requirements-demo.txt
+```
+
+Install Ollama from https://ollama.com/download and ensure its local service is running.
+
+Download the language model:
+
+```powershell
+ollama pull qwen2.5:7b
+ollama list
+```
+
+### Launch the Streamlit dashboard
+
+From the repository root:
+
+```powershell
+python -m streamlit run demo/app.py
+```
+
+Open the local Streamlit URL displayed in the terminal, normally:
+
+http://localhost:8501
+
+In the configuration sidebar, select:
+
+**B3 — LightGBM + Qwen Generated Repair Plan**
+
+Click **Run live diagnosis** after selecting an incident.
+
+### Demonstration scenarios
+
+| Scenario | Description | Expected behavior |
+|---|---|---|
+| F2 — Type mismatch | `total_amount` changes from double to string while values remain convertible | LightGBM diagnoses F2, Qwen generates `CONVERT_TYPE`, sandbox succeeds, validation passes |
+| F2 — Unsafe type conversion | `total_amount` contains `INVALID_AMOUNT` | Sandbox conversion fails, validation cannot pass, repair is blocked |
+| F3 — Null spike | `RatecodeID` null rate increases from 17.2% to 47.2% | LightGBM diagnoses F3, Qwen recommends `MANUAL_REVIEW`, no repair executes |
+
+The F2 demonstration scenarios each contain three synthetic Parquet records.
+
+The F3 demonstration uses synthetic incident features and null-rate statistics rather than loading a full dataset for row-level recovery.
+
+These scenarios are controlled, hand-written demonstration inputs, not independent benchmark test cases.
+
+### Safety and validation
+
+The workflow follows these stages:
+
+1. LightGBM predicts the failure category.
+2. Qwen generates a structured repair plan.
+3. Independent deterministic checks verify the proposed action and parameters.
+4. Authorized repairs execute on an isolated Parquet output.
+5. Validation compares the repaired dataset against the clean reference.
+6. Original-file integrity checks confirm that the inputs remain unchanged.
+7. The operator can approve, reject, or escalate the result.
+
+Only independently authorized F2 type conversions are currently executable through the generated-plan workflow.
+
+No arbitrary LLM-generated Python or SQL code is executed.
+
+Human approval records a review decision; it does not deploy a production repair.
+
+### Testing
+
+Run the regression tests:
+
+```powershell
+python -m pytest -q
+```
+
+Check the dashboard Python files:
+
+```powershell
+python -m compileall -q demo/
+```
+
+Check installed dependencies:
+
+```powershell
+python -m pip check
+```
+
+The integrated implementation previously reported 126 passing automated tests. Results should be verified in the environment used for reproduction.
+
+### Limitations
+
+- The current system is a supervised research prototype.
+- Executable LLM-generated repairs are limited to authorized F2 conversions.
+- F3 null spikes require human investigation.
+- The sandbox uses constrained file-level execution, not hardened container isolation.
+- The generated-plan workflow has not undergone benchmark-wide repair evaluation.
+- Synthetic benchmark results do not establish production generalization.
+- Human approval does not deploy changes to live data.
+
+### Additional documentation
+
+See `README_DEMO.md` for detailed dashboard instructions and `README_LLM_PLAN_PROTOTYPE.md` for generated repair-plan implementation details.
+
+The existing sections below document the historical baseline, datasets, and experimental infrastructure.
+
 **CS6170 AI Capstone · Northeastern University**
 
 PipeFail is a data-pipeline failure detection, diagnosis, and repair-recommendation system. It converts pipeline evidence into structured incident features, identifies supported failure types, and routes proposed repairs through validation and human review. The current implementation includes a deterministic rule-based baseline (B0), LightGBM-based failure diagnosis, rulebook-based repair recommendations, and sandbox validation for supported repairs. Human approval is required before production changes. Full production orchestration and foundation-model-assisted repair are not part of the reproducible baseline.
